@@ -1,5 +1,13 @@
 package GameCtl;
 
+import GUI.GomokuGameGUI;
+import javax.swing.SwingUtilities;
+
 public class gameStart {
-//    实现开始游戏的逻辑
+    public static void launch() {
+        SwingUtilities.invokeLater(() -> {
+            GomokuGameGUI game = new GomokuGameGUI();
+            game.setVisible(true);
+        });
+    }
 }
