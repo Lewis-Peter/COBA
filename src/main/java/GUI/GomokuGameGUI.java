@@ -1,175 +1,277 @@
 package GUI;
 
+import GameEngine.CheckWin;
+import GameEngine.GameEngine;
+import GameCtl.CodeUploadHandler;
+
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-
-import AI.MinimaxAI;
-import AI.RandomAI;
-import GameCtl.CodeUploadHandler;
-import GameCtl.resetGame;
-import GameEngine.GameEngine;
+import java.awt.event.*;
 
 public class GomokuGameGUI extends JFrame {
 
-    private Timer gameTimer; // 游戏循环的计时器
-    private JPanel boardPanel; // 棋盘面板
-    private int[][] boardState = new int[20][20];
-    private RandomAI randomAI;
-    private MinimaxAI minimaxAI;
-    private boolean currentPlayerIsRandomAI = true; // 当前下棋的是随机AI
+    // ── 棋盘尺寸常量 ────────────────────────────────────────────────────────────
+    private static final int SIZE      = GameEngine.BOARD_SIZE; // 15
+    private static final int CELL      = 36;                    // 格距（px）
+    private static final int PAD       = 30;                    // 边距（px）
+    private static final int BOARD_PX  = CELL * (SIZE - 1) + PAD * 2; // 棋盘面板像素宽高
 
+    // ── 游戏状态 ─────────────────────────────────────────────────────────────────
+    private final GameEngine engine = new GameEngine();
+    private boolean gameRunning    = false;
+    private boolean humanVsAi      = false;   // false = AI对战，true = 人机对战
+    private boolean waitingHuman   = false;   // 人机模式下等待玩家落子
+
+    // ── UI 组件 ──────────────────────────────────────────────────────────────────
+    private JPanel  boardPanel;
+    private JLabel  statusLabel;
+    private Timer   aiTimer; // AI对战模式：每步间隔
+
+    // ── 构造 ──────────────────────────────────────────────────────────────────────
     public GomokuGameGUI() {
-        // 初始化棋盘状态
-        for (int row = 0; row < 20; row++) {
-            for (int col = 0; col < 20; col++) {
-                boardState[row][col] = 0; // 0表示空
-            }
-        }
-        // 初始化主界面
-        initializeUI();
-        // 创建并设置菜单
-        createMenuBar();
-        // 为主界面添加一个棋盘面板
-        createBoardPanel();
+        initWindow();
+        buildMenu();
+        buildBoard();
+        buildStatus();
 
-        randomAI = new RandomAI();
-        minimaxAI = new MinimaxAI();
-
-        // 创建游戏循环计时器，每隔一段时间触发一次游戏逻辑
-        gameTimer = new Timer(1000, new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                // 游戏逻辑
-                startGame();
+        // AI 对战计时器，每 600ms 走一步
+        aiTimer = new Timer(600, e -> {
+            if (!engine.isGameOver()) {
+                engine.makeAiMove();
+                boardPanel.repaint();
+                if (engine.isGameOver()) {
+                    aiTimer.stop();
+                    gameRunning = false;
+                    showResult();
+                }
             }
         });
-        gameTimer.setRepeats(true); // 设置为重复触发
-        gameTimer.setCoalesce(true); // 如果计时器的触发事件被阻塞，确保只触发一个事件
     }
 
-    private void initializeUI() {
+    // ── 窗口初始化 ────────────────────────────────────────────────────────────────
+    private void initWindow() {
         setTitle("五子棋游戏");
-        setSize(500, 500);
-        setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-
-        // 加载图标并设置为窗口图标
+        setResizable(false);
         ImageIcon icon = new ImageIcon("src/asset/favicon/favicon.png");
         setIconImage(icon.getImage());
-    } //标题以及图标
-
-    private void createMenuBar() {
-        JMenuBar menuBar = new JMenuBar();
-        setJMenuBar(menuBar);
-
-        JMenu fileMenu = new JMenu("文件");
-        menuBar.add(fileMenu);
-
-        JMenuItem uploadCodeSubMenu = new JMenuItem("上传用户代码");
-        fileMenu.add(uploadCodeSubMenu);
-        uploadCodeSubMenu.addActionListener(e -> CodeUploadHandler.handleUploadCode());
-
-        JMenu startMenu = new JMenu("游戏控制"); // 修正此处为小写startMenu
-        menuBar.add(startMenu);
-
-        JMenuItem startMenuItem = new JMenuItem("开始游戏");
-        startMenu.add(startMenuItem);
-        startMenuItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                // 启动游戏
-                startGame();
-            }
-        });
-
-        JMenuItem resetGameMenuItem = new JMenuItem("重置游戏");
-        startMenu.add(resetGameMenuItem);
-        resetGameMenuItem.addActionListener(e -> new resetGame());
-
-        JMenu exitMenu = new JMenu("退出");
-        menuBar.add(exitMenu);
-
-        JMenuItem exitMenuItem = new JMenuItem("退出");
-        exitMenu.add(exitMenuItem);
-        exitMenuItem.addActionListener(e -> System.exit(0));
     }
 
-    private void startGame() {
-        // 创建游戏引擎并开始游戏
-        GameEngine gameEngine = new GameEngine(boardState, currentPlayerIsRandomAI);
-        gameEngine.makeMove();
+    // ── 菜单栏 ────────────────────────────────────────────────────────────────────
+    private void buildMenu() {
+        JMenuBar bar = new JMenuBar();
+        setJMenuBar(bar);
 
-        // 更新界面
-        repaint(); // 重绘棋盘
+        // 文件
+        JMenu file = new JMenu("文件");
+        bar.add(file);
+        JMenuItem upload = new JMenuItem("上传用户代码");
+        file.add(upload);
+        upload.addActionListener(e -> CodeUploadHandler.handleUploadCode());
 
-        // 检查游戏是否结束
-        if (isGameOver()) {
-            // 游戏结束，处理游戏结果（你需要实现这部分逻辑）
-//            handleGameResult();
-            gameTimer.stop(); // 停止游戏循环
-        }
+        // 游戏控制
+        JMenu ctrl = new JMenu("游戏控制");
+        bar.add(ctrl);
+
+        JMenuItem aiVsAi = new JMenuItem("AI 对战模式");
+        ctrl.add(aiVsAi);
+        aiVsAi.addActionListener(e -> { humanVsAi = false; startGame(); });
+
+        JMenuItem humanVsAiItem = new JMenuItem("人机对战模式（你执黑）");
+        ctrl.add(humanVsAiItem);
+        humanVsAiItem.addActionListener(e -> { humanVsAi = true; startGame(); });
+
+        ctrl.addSeparator();
+        JMenuItem reset = new JMenuItem("重置游戏");
+        ctrl.add(reset);
+        reset.addActionListener(e -> startGame());
+
+        // 退出
+        JMenu exit = new JMenu("退出");
+        bar.add(exit);
+        JMenuItem exitItem = new JMenuItem("退出游戏");
+        exit.add(exitItem);
+        exitItem.addActionListener(e -> System.exit(0));
     }
 
-
-    private void createBoardPanel() {
+    // ── 棋盘面板 ──────────────────────────────────────────────────────────────────
+    private void buildBoard() {
         boardPanel = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
+                render((Graphics2D) g);
+            }
+        };
+        boardPanel.setPreferredSize(new Dimension(BOARD_PX, BOARD_PX));
+        boardPanel.setBackground(new Color(219, 175, 84)); // 木色
 
-                int boardSize = 20; // 棋盘大小，这里假设是20*20
-                int cellSize = 21; // 每个格子的大小
+        boardPanel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (humanVsAi && waitingHuman && gameRunning) {
+                    handleClick(e.getX(), e.getY());
+                }
+            }
+        });
 
-                // 绘制棋盘
-                for (int row = 0; row < boardSize; row++) {
-                    for (int col = 0; col < boardSize; col++) {
-                        int x = col * cellSize;
-                        int y = row * cellSize;
+        getContentPane().setLayout(new BorderLayout());
+        getContentPane().add(boardPanel, BorderLayout.CENTER);
+    }
 
-                        // 绘制格子边框
-                        g.setColor(Color.BLACK);
-                        g.drawRect(x, y, cellSize, cellSize);
+    private void buildStatus() {
+        statusLabel = new JLabel("请从「游戏控制」菜单选择模式开始", SwingConstants.CENTER);
+        statusLabel.setFont(new Font("微软雅黑", Font.PLAIN, 13));
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 0, 6, 0));
+        getContentPane().add(statusLabel, BorderLayout.SOUTH);
 
-                        // 绘制棋子
-                        if (boardState[row][col] == 1) {
-                            g.setColor(Color.RED); // 玩家1的棋子颜色
-                            g.fillOval(x, y, cellSize, cellSize);
-                        } else if (boardState[row][col] == 2) {
-                            g.setColor(Color.BLUE); // 玩家2的棋子颜色
-                            g.fillOval(x, y, cellSize, cellSize);
-                        }
+        pack();
+        setLocationRelativeTo(null);
+    }
+
+    // ── 开始 / 重置 ───────────────────────────────────────────────────────────────
+    private void startGame() {
+        aiTimer.stop();
+        engine.reset();
+        gameRunning   = true;
+        waitingHuman  = false;
+        boardPanel.repaint();
+
+        if (!humanVsAi) {
+            // AI vs AI
+            setStatus("AI 对战中：随机AI（黑） vs Minimax AI（白）");
+            aiTimer.start();
+        } else {
+            // Human vs AI
+            waitingHuman = true;
+            setStatus("人机对战 ─ 你的回合（黑棋），请点击落子");
+        }
+    }
+
+    // ── 人机落子处理 ──────────────────────────────────────────────────────────────
+    private void handleClick(int mouseX, int mouseY) {
+        // 将像素坐标映射到最近的交叉点
+        int col = Math.round((float)(mouseX - PAD) / CELL);
+        int row = Math.round((float)(mouseY - PAD) / CELL);
+
+        if (!engine.placeMove(row, col)) return; // 位置无效
+
+        boardPanel.repaint();
+
+        if (engine.isGameOver()) {
+            gameRunning  = false;
+            waitingHuman = false;
+            showResult();
+            return;
+        }
+
+        // 轮到 AI（Minimax，玩家2）
+        waitingHuman = false;
+        setStatus("AI 思考中…");
+
+        SwingWorker<int[], Void> worker = new SwingWorker<int[], Void>() {
+            @Override
+            protected int[] doInBackground() {
+                return engine.computeMinimaxMove();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    int[] aiMove = get();
+                    engine.placeMove(aiMove[0], aiMove[1]);
+                    boardPanel.repaint();
+
+                    if (engine.isGameOver()) {
+                        gameRunning  = false;
+                        waitingHuman = false;
+                        showResult();
+                    } else {
+                        waitingHuman = true;
+                        setStatus("你的回合（黑棋），请点击落子");
                     }
+                } catch (Exception ex) {
+                    ex.printStackTrace();
                 }
             }
         };
-        boardPanel.setPreferredSize(new Dimension(500, 500));
-
-        Container contentPane = getContentPane();
-        contentPane.setLayout(new BorderLayout());
-        contentPane.add(boardPanel, BorderLayout.CENTER);
+        worker.execute();
     }
 
-    // 根据落子位置更新棋盘状态
-    private void makeMove(int row, int col, int player) {
-        boardState[row][col] = player;
-        // 进行其他游戏状态更新，如判断胜负
-    }
+    // ── 渲染棋盘 ──────────────────────────────────────────────────────────────────
+    private void render(Graphics2D g) {
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-    // 检查游戏是否结束
-    private boolean isGameOver() {
-        // 实现游戏结束条件的判断逻辑
-        // 如果游戏结束，返回true；否则，返回false
-        return false;
-    }
+        // 画格线
+        g.setColor(new Color(100, 70, 20));
+        g.setStroke(new BasicStroke(1f));
+        for (int i = 0; i < SIZE; i++) {
+            int x = PAD + i * CELL;
+            int y = PAD + i * CELL;
+            g.drawLine(x, PAD, x, PAD + (SIZE - 1) * CELL);
+            g.drawLine(PAD, y, PAD + (SIZE - 1) * CELL, y);
+        }
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(new Runnable() {
-            public void run() {
-                GomokuGameGUI game = new GomokuGameGUI();
-                game.setVisible(true);
+        // 画星位（天元 + 四星）
+        g.setColor(new Color(80, 50, 10));
+        for (int[] pt : new int[][]{{3,3},{3,11},{7,7},{11,3},{11,11}}) {
+            int px = PAD + pt[1] * CELL;
+            int py = PAD + pt[0] * CELL;
+            g.fillOval(px - 4, py - 4, 8, 8);
+        }
+
+        // 画棋子
+        int[][] board = engine.getBoardState();
+        int r = CELL / 2 - 2; // 棋子半径
+        for (int row = 0; row < SIZE; row++) {
+            for (int col = 0; col < SIZE; col++) {
+                if (board[row][col] == 0) continue;
+                int px = PAD + col * CELL;
+                int py = PAD + row * CELL;
+
+                if (board[row][col] == 1) {
+                    // 黑棋
+                    g.setPaint(new GradientPaint(px - r, py - r, Color.GRAY,
+                            px + r, py + r, Color.BLACK));
+                    g.fillOval(px - r, py - r, r * 2, r * 2);
+                    g.setColor(new Color(40, 40, 40));
+                    g.drawOval(px - r, py - r, r * 2, r * 2);
+                } else {
+                    // 白棋
+                    g.setPaint(new GradientPaint(px - r, py - r, Color.WHITE,
+                            px + r, py + r, new Color(200, 200, 200)));
+                    g.fillOval(px - r, py - r, r * 2, r * 2);
+                    g.setColor(new Color(130, 130, 130));
+                    g.drawOval(px - r, py - r, r * 2, r * 2);
+                }
             }
+        }
+    }
+
+    // ── 游戏结果弹窗 ─────────────────────────────────────────────────────────────
+    private void showResult() {
+        String msg;
+        int w = engine.getWinner();
+        if (w == 1) {
+            msg = humanVsAi ? "恭喜，你赢了！🎉" : "随机 AI（黑棋）获胜！";
+        } else if (w == 2) {
+            msg = humanVsAi ? "AI 获胜，再接再厉！" : "Minimax AI（白棋）获胜！";
+        } else {
+            msg = "平局！";
+        }
+        setStatus("游戏结束 ─ " + msg);
+        JOptionPane.showMessageDialog(this, msg, "游戏结束", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void setStatus(String text) {
+        statusLabel.setText(text);
+    }
+
+    // ── 入口 ─────────────────────────────────────────────────────────────────────
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            GomokuGameGUI game = new GomokuGameGUI();
+            game.setVisible(true);
         });
     }
 }

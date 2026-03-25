@@ -4,60 +4,71 @@ import AI.MinimaxAI;
 import AI.RandomAI;
 
 public class GameEngine {
-    private int[][] boardState;
-    private boolean currentPlayerIsRandomAI;
-    private RandomAI randomAI;
-    private MinimaxAI minimaxAI;
 
-    public GameEngine(int[][] boardState, boolean currentPlayerIsRandomAI) {
-        this.boardState = boardState;
-        this.currentPlayerIsRandomAI = currentPlayerIsRandomAI;
+    public static final int BOARD_SIZE = 15;
+
+    private int[][] boardState;
+    private int currentPlayer; // 1 = 随机AI / 黑棋，2 = Minimax AI / 白棋
+    private int winner;        // 0=进行中，1=玩家1胜，2=玩家2胜
+    private final RandomAI randomAI;
+    private final MinimaxAI minimaxAI;
+
+    public GameEngine() {
+        boardState = new int[BOARD_SIZE][BOARD_SIZE];
+        currentPlayer = 1;
+        winner = 0;
         randomAI = new RandomAI();
         minimaxAI = new MinimaxAI();
     }
 
-    public void makeMove() {
-        int[] move;
+    public int[][] getBoardState() { return boardState; }
+    public int getCurrentPlayer()  { return currentPlayer; }
+    public int getWinner()         { return winner; }
 
-        if (currentPlayerIsRandomAI) {
-            move = randomAI.makeMove(boardState);
-        } else {
-            move = minimaxAI.makeMove(boardState);
+    public boolean isGameOver() {
+        return winner != 0 || CheckWin.isBoardFull(boardState);
+    }
+
+    /**
+     * 在指定位置落子（当前玩家）。
+     * 返回 true 表示落子成功，false 表示位置无效或游戏已结束。
+     */
+    public boolean placeMove(int row, int col) {
+        if (row < 0 || row >= BOARD_SIZE || col < 0 || col >= BOARD_SIZE) return false;
+        if (boardState[row][col] != 0 || isGameOver()) return false;
+
+        boardState[row][col] = currentPlayer;
+        if (CheckWin.checkWin(boardState, currentPlayer)) {
+            winner = currentPlayer;
         }
-
-        int row = move[0];
-        int col = move[1];
-
-        // 根据落子位置更新棋盘状态
-        boardState[row][col] = currentPlayerIsRandomAI ? 1 : 2;
-
-        // 切换下一个玩家
-        currentPlayerIsRandomAI = !currentPlayerIsRandomAI;
-
-        // 更新界面（这部分需要你实现）
-        updateUI();
-
-        // 检查游戏是否结束
-        if (isGameOver()) {
-            // 游戏结束，显示胜利者或平局信息（这部分需要你实现）
-            showGameResult();
-        }
+        currentPlayer = (currentPlayer == 1) ? 2 : 1;
+        return true;
     }
 
-    // 添加一个方法，用于检查游戏是否结束
-    private boolean isGameOver() {
-        // 实现游戏结束条件的判断逻辑
-        // 如果游戏结束，返回true；否则，返回false
-        return false; // 你需要根据五子棋的规则来实现这部分逻辑
+    /**
+     * AI 自动落子（AI vs AI 模式使用）：
+     * 玩家1 → RandomAI，玩家2 → MinimaxAI。
+     * 返回落子坐标 [row, col]，游戏已结束时返回 null。
+     */
+    public int[] makeAiMove() {
+        if (isGameOver()) return null;
+        int[] move = (currentPlayer == 1)
+                ? randomAI.makeMove(boardState)
+                : minimaxAI.makeMove(boardState);
+        placeMove(move[0], move[1]);
+        return move;
     }
 
-    // 添加一个方法，用于更新界面
-    private void updateUI() {
-        // 在棋盘上更新棋子状态（这部分需要你实现）
+    /**
+     * 仅计算 Minimax AI 的最佳落点，不实际落子（供人机模式 SwingWorker 使用）。
+     */
+    public int[] computeMinimaxMove() {
+        return minimaxAI.makeMove(boardState);
     }
 
-    // 添加一个方法，用于显示游戏结果
-    private void showGameResult() {
-        // 在界面上显示胜利者或平局信息（这部分需要你实现）
+    public void reset() {
+        boardState = new int[BOARD_SIZE][BOARD_SIZE];
+        currentPlayer = 1;
+        winner = 0;
     }
 }
